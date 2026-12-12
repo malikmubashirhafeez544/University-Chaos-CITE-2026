@@ -3,14 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "description": "CITE 2026 University Chaos - smart registration and fee portal",
-  "engines": { "node": ">=22.5.0" },
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env backend/index.js",
     "seed": "node backend/seed.js",
-    "test": "node --test backend/tests/*.test.js",
+    "test": "node --test backend/tests/*.test.js frontend/tests/*.test.js",
     "test:unit": "node --test backend/tests/services.test.js",
     "test:integration": "node --test backend/tests/integration.test.js",
-    "load-test": "node backend/scripts/load-test.js"
+    "load-test": "node backend/scripts/load-test.js",
+    "test:frontend": "node --test frontend/tests/*.test.js"
   },
   "dependencies": {
     "express": "^5.1.0"
