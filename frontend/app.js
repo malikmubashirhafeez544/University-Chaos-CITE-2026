@@ -72,6 +72,20 @@ function panel(title,body,action=''){
 }
 function notice(message,type='info') {return `<div class="notice ${type}">${message}</div>`;}
 function setToken(value){token=value;if(value)sessionStorage.setItem('uc_token',value);else sessionStorage.removeItem('uc_token');}
+function setFormBusy(form,busy,label='Please wait…'){
+  const button=form.querySelector('button[type="submit"]');
+  if(!button)return;
+  if(busy){
+    if(!button.dataset.originalHtml)button.dataset.originalHtml=button.innerHTML;
+    button.disabled=true;
+    button.setAttribute('aria-busy','true');
+    button.innerHTML=`<span class="button-spinner" aria-hidden="true"></span><span>${esc(label)}</span>`;
+  }else{
+    button.disabled=false;
+    button.removeAttribute('aria-busy');
+    if(button.dataset.originalHtml){button.innerHTML=button.dataset.originalHtml;delete button.dataset.originalHtml;}
+  }
+}
 function navigate(route){currentRoute=route;location.hash=route;renderCurrent();}
 function routeName(){return (location.hash||'').replace(/^#/,'')|| (token?'overview':'login');}
 
@@ -89,7 +103,7 @@ function renderLogin(){
     <section class="login-form-wrap"><form class="login-form" id="login-form">
       <div class="form-kicker">Welcome back</div><h2>Sign in to your portal</h2><p class="sub">Use your university roll number or registered email.</p>
       <div class="field"><label for="identifier">Roll number or email</label><input id="identifier" name="identifier" autocomplete="username" placeholder="e.g. FA24-BCS-001" required /></div>
-      <div class="field"><label for="password">Password</label><div class="password-wrap"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required /><button type="button" class="password-toggle" data-action="toggle-password">${icon('verify',17)}</button></div></div>
+      <div class="field"><label for="password">Password</label><div class="password-wrap"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required /><button type="button" class="password-toggle" data-action="toggle-password" aria-label="Show password" aria-pressed="false">${icon('eye',17)}</button></div></div>
       <div class="login-meta"><span>Secure role-based access</span><span>12-hour session</span></div>
       <button class="btn btn-primary btn-block" type="submit">Sign in ${icon('chevron',15)}</button>
       <div class="demo-box"><div class="demo-box-head">QUICK DEMO ACCESS · SELECT AN ACCOUNT</div>
@@ -104,7 +118,7 @@ function renderPublicVerify(){
   root.innerHTML=`<div style="min-height:100vh;padding:28px;background:linear-gradient(135deg,#f1f5fc,#fff);display:grid;place-items:center"><div style="width:min(620px,100%)">
     <div class="brand-top" style="margin-bottom:30px"><span class="brand-mark">UC</span><div><strong>UNIVERSITY CHAOS</strong><small>Public verification service</small></div></div>
     <section class="card card-pad"><span class="form-kicker" style="color:var(--blue);font-size:11px;font-weight:800;letter-spacing:1.4px">FRAUD PREVENTION</span><h1 style="font:800 26px var(--display);margin:7px 0">Verify a fee challan</h1><p class="muted" style="font-size:12px;margin:0 0 22px">Check the university record using the challan number and its unique verification code.</p>
-      <form id="verify-form"><div class="field"><label>Challan number</label><input name="challanNumber" placeholder="CH-2027S-00001" required /></div><div class="field"><label>Verification code</label><input name="verificationCode" placeholder="8-character code" /></div><button class="btn btn-primary btn-block" type="submit">${icon('shield',16)} Verify challan</button></form><div id="verify-output"></div>
+      <form id="verify-form"><div class="field"><label for="verify-challan-number">Challan number</label><input id="verify-challan-number" name="challanNumber" placeholder="CH-2027S-00001" autocomplete="off" required /></div><div class="field"><label for="verify-code">Verification code</label><input id="verify-code" name="verificationCode" placeholder="8-character code" minlength="8" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required /></div><button class="btn btn-primary btn-block" type="submit">${icon('shield',16)} Verify challan</button></form><div id="verify-output" role="status" aria-live="polite"></div>
       <div style="margin-top:20px;text-align:center"><button class="btn btn-light" data-route="login" type="button">Back to sign in</button></div>
     </section><p class="muted small" style="text-align:center;margin-top:16px">Only synthetic demonstration records are used in this portal.</p>
   </div></div>`;
@@ -354,7 +368,7 @@ document.addEventListener('click',async event=>{
   const action=event.target.closest('[data-action]');if(!action)return;
   try{
     switch(action.dataset.action){
-      case 'toggle-password':{const el=document.getElementById('password');el.type=el.type==='password'?'text':'password';break;}
+      case 'toggle-password':{const el=document.getElementById('password');const showing=el.type==='password';el.type=showing?'text':'password';action.setAttribute('aria-label',showing?'Hide password':'Show password');action.setAttribute('aria-pressed',String(showing));action.innerHTML=icon(showing?'eyeOff':'eye',17);break;}
       case 'logout':await api('/api/auth/logout',{method:'POST',body:{}}).catch(()=>{});setToken('');currentUser=null;if(examTimer)clearInterval(examTimer);activeExamId=null;location.hash='login';renderCurrent();break;
       case 'menu':document.getElementById('sidebar')?.classList.add('open');document.getElementById('mobile-overlay')?.classList.add('show');break;
       case 'refresh':renderCurrent();break;
@@ -386,13 +400,16 @@ document.addEventListener('submit',async event=>{
   const form=event.target;
   if(!form.matches('form'))return;
   event.preventDefault();
+  if(form.dataset.submitting==='true')return;
+  form.dataset.submitting='true';
+  setFormBusy(form,true,form.id==='login-form'?'Signing in…':form.id==='verify-form'?'Verifying…':'Saving…');
   try{
     if(form.id==='login-form'){
       const values=Object.fromEntries(new FormData(form));
       const data=await api('/api/auth/login',{method:'POST',body:values});setToken(data.token);currentUser=data.user;location.hash='overview';toast(`Welcome, ${data.user.name.split(' ')[0]}.`);await renderCurrent();
     } else if(form.id==='verify-form'){
-      const values=Object.fromEntries(new FormData(form));const data=await api('/api/fees/verify',{method:'POST',body:values});
-      const box=document.getElementById('verify-output');if(box)box.innerHTML=`<div class="verify-result ${esc(data.result.toLowerCase())}"><strong>${esc(data.result.replaceAll('_',' '))}</strong><p>${esc(data.message)}</p>${data.challan?`<p style="margin-top:7px">Student: ${esc(data.challan.rollNumber)} · Amount: ${money(data.challan.amount)} · Paid: ${fmtDate(data.challan.paidAt)}</p>`:''}</div>`;
+      const values=Object.fromEntries(new FormData(form));const box=document.getElementById('verify-output');if(box)box.innerHTML='<div class="notice info" role="status">Checking the university fee record…</div>';const data=await api('/api/fees/verify',{method:'POST',body:values});
+      if(box)box.innerHTML=`<div class="verify-result ${esc(data.result.toLowerCase())}"><strong>${esc(data.result.replaceAll('_',' '))}</strong><p>${esc(data.message)}</p>${data.challan?`<p style="margin-top:7px">Student: ${esc(data.challan.rollNumber)} · Amount: ${money(data.challan.amount)} · Paid: ${fmtDate(data.challan.paidAt)}</p>`:''}</div>`;
     } else if(form.id==='new-course-form'){
       const values=Object.fromEntries(new FormData(form));await api('/api/admin/courses',{method:'POST',body:values});toast('Course created.');await renderPage('admin-courses');
     } else if(form.id==='new-exam-form'){
@@ -411,6 +428,9 @@ document.addEventListener('submit',async event=>{
       if(!confirm('Submit your examination now? This action cannot be undone.'))return;await submitActiveExam(false);
     }
   }catch(e){toast(e.message,'error');}
+  finally{
+    if(form.isConnected){form.dataset.submitting='false';setFormBusy(form,false);}
+  }
 });
 
 document.addEventListener('change',async event=>{
